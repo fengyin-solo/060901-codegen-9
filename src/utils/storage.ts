@@ -2,10 +2,46 @@ import type { Room } from '@/types'
 
 const STORAGE_KEY = 'party_topic_bag_rooms'
 
+function migrateRoom(room: any): Room {
+  if (!room.gameMode) {
+    room.gameMode = 'normal'
+  }
+  if (room.currentTeamIndex === undefined) {
+    room.currentTeamIndex = 0
+  }
+  if (!room.teams) {
+    room.teams = []
+  }
+  if (!room.playerScores) {
+    room.playerScores = {}
+  }
+  if (!room.teamScores) {
+    room.teamScores = {}
+  }
+  
+  if (room.members) {
+    room.members.forEach((m: any) => {
+      if (!room.playerScores[m.id]) {
+        room.playerScores[m.id] = {
+          playerId: m.id,
+          playerName: m.name,
+          score: 0,
+          flips: 0,
+          correctAnswers: 0
+        }
+      }
+    })
+  }
+  
+  return room as Room
+}
+
 export function getRooms(): Room[] {
   try {
     const data = localStorage.getItem(STORAGE_KEY)
-    return data ? JSON.parse(data) : []
+    if (!data) return []
+    const rooms = JSON.parse(data)
+    return rooms.map(migrateRoom)
   } catch {
     return []
   }

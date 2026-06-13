@@ -1,3 +1,5 @@
+export type GameMode = 'normal' | 'team'
+
 export interface Room {
   id: string
   name: string
@@ -5,10 +7,31 @@ export interface Room {
   createdAt: string
   expiresAt: string
   status: 'preparing' | 'playing' | 'ended'
+  gameMode: GameMode
   currentTurn: number
+  currentTeamIndex: number
   members: Member[]
+  teams: Team[]
   topics: Topic[]
   shuffledTopics: string[]
+  playerScores: Record<string, PlayerScore>
+  teamScores: Record<string, number>
+}
+
+export interface Team {
+  id: string
+  name: string
+  color: string
+  emoji: string
+  memberIds: string[]
+}
+
+export interface PlayerScore {
+  playerId: string
+  playerName: string
+  score: number
+  flips: number
+  correctAnswers: number
 }
 
 export interface Topic {
@@ -62,4 +85,13 @@ export const TOPIC_EMOJIS: Record<TopicType, string> = {
 export const AVATAR_EMOJIS = [
   '😀', '😎', '🥳', '🤗', '😇', '🤩', '😜', '🤭',
   '🐱', '🐶', '🐼', '🦊', '🐨', '🐯', '🦁', '🐸'
+]
+
+export const TEAM_PRESETS = [
+  { name: '红队', color: '#FF6B6B', emoji: '🔴' },
+  { name: '蓝队', color: '#4ECDC4', emoji: '🔵' },
+  { name: '绿队', color: '#6BCB77', emoji: '🟢' },
+  { name: '黄队', color: '#FFD93D', emoji: '🟡' },
+  { name: '紫队', color: '#9D4EDD', emoji: '🟣' },
+  { name: '橙队', color: '#FF8C42', emoji: '🟠' }
 ]

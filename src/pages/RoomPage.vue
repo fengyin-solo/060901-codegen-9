@@ -9,10 +9,11 @@ import { TOPIC_COLORS, TOPIC_EMOJIS } from '@/types'
 import TopicCard from '@/components/TopicCard.vue'
 import MemberAvatar from '@/components/MemberAvatar.vue'
 import { copyToClipboard, getDaysRemaining } from '@/utils/helpers'
+import { saveRoom } from '@/utils/storage'
 
 const route = useRoute()
 const router = useRouter()
-const { loadRoom, currentRoom, addTopic, removeTopic, startGame, error, loadRooms } = useRoom()
+const { loadRoom, currentRoom, addTopic, removeTopic, startGame, error, loadRooms, setGameMode, addTeam, removeTeam, assignMemberToTeam, autoAssignTeams } = useRoom()
 const { isRoomExpired, getExpirationWarning } = useExpire()
 
 const topicContent = ref('')
@@ -36,6 +37,96 @@ const flippedTopics = computed(() =>
 const canStartGame = computed(() => 
   currentRoom.value?.topics.length && currentRoom.value.topics.length >= 1
 )
+
+const unassignedMembers = computed(() => {
+  if (!currentRoom.value) return []
+  const assignedIds = new Set(
+    currentRoom.value.teams.flatMap(t => t.memberIds)
+  )
+  return currentRoom.value.members.filter(m => !assignedIds.has(m.id))
+})
+
+const getMemberById = (id: string) => {
+  return currentRoom.value?.members.find(m => m.id === id)
+}
+
+let draggedMemberId = ''
+const dragOverTeam = ref('')
+
+const handleDragStart = (_e: DragEvent, memberId: string) => {
+  draggedMemberId = memberId
+}
+
+const handleDrop = (e: DragEvent, target: string | number) => {
+  e.preventDefault()
+  dragOverTeam.value = ''
+  if (!draggedMemberId || !currentRoom.value) return
+  
+  if (target === 'unassigned') {
+    currentRoom.value.teams.forEach(team => {
+      team.memberIds = team.memberIds.filter(id => id !== draggedMemberId)
+    })
+    saveRoomState()
+  } else {
+    const teamId = target as string
+    assignMemberToTeam(roomId.value, draggedMemberId, teamId)
+  }
+  loadRooms()
+  loadRoom(roomId.value)
+  draggedMemberId = ''
+}
+
+const cycleMemberTeam = (memberId: string) => {
+  if (!currentRoom.value) return
+  
+  const currentTeamIndex = currentRoom.value.teams.findIndex(t => t.memberIds.includes(memberId))
+  const nextTeamIndex = (currentTeamIndex + 1) % currentRoom.value.teams.length
+  const nextTeamId = currentRoom.value.teams[nextTeamIndex].id
+  
+  assignMemberToTeam(roomId.value, memberId, nextTeamId)
+  loadRooms()
+  loadRoom(roomId.value)
+}
+
+const cycleUnassignedMember = (memberId: string) => {
+  if (!currentRoom.value || currentRoom.value.teams.length === 0) return
+  
+  const firstTeamId = currentRoom.value.teams[0].id
+  assignMemberToTeam(roomId.value, memberId, firstTeamId)
+  loadRooms()
+  loadRoom(roomId.value)
+}
+
+const saveRoomState = () => {
+  if (!currentRoom.value) return
+  saveRoom(currentRoom.value)
+}
+
+const handleSetGameMode = (mode: 'normal' | 'team') => {
+  setGameMode(roomId.value, mode)
+  loadRooms()
+  loadRoom(roomId.value)
+}
+
+const handleAddTeam = () => {
+  addTeam(roomId.value)
+  loadRooms()
+  loadRoom(roomId.value)
+}
+
+const handleRemoveTeam = (teamId: string) => {
+  if (confirm('确定要删除这支队伍吗？队伍中的成员将变为待分配状态。')) {
+    removeTeam(roomId.value, teamId)
+    loadRooms()
+    loadRoom(roomId.value)
+  }
+}
+
+const handleAutoAssign = () => {
+  autoAssignTeams(roomId.value)
+  loadRooms()
+  loadRoom(roomId.value)
+}
 
 const expirationWarning = computed(() => 
   currentRoom.value ? getExpirationWarning(currentRoom.value.expiresAt) : null
@@ -203,6 +294,124 @@ const goToGame = () => {
               :is-host="member.isHost"
               size="sm"
             />
+          </div>
+        </div>
+
+        <div v-if="currentRoom.status === 'preparing'" class="mb-6">
+          <h3 class="text-sm font-medium text-gray-600 mb-3 flex items-center gap-2">
+            <span>🎮</span> 游戏模式
+          </h3>
+          <div class="grid grid-cols-2 gap-3">
+            <button 
+              class="p-4 rounded-2xl border-2 transition-all text-left"
+              :class="{
+                'border-purple-500 bg-purple-50': currentRoom.gameMode === 'normal',
+                'border-gray-200 hover:border-gray-300': currentRoom.gameMode !== 'normal'
+              }"
+              @click="handleSetGameMode('normal')"
+            >
+              <div class="text-2xl mb-2">🔄</div>
+              <div class="font-medium text-gray-800">轮流模式</div>
+              <div class="text-xs text-gray-500 mt-1">所有人按顺序轮流翻牌</div>
+            </button>
+            <button 
+              class="p-4 rounded-2xl border-2 transition-all text-left"
+              :class="{
+                'border-purple-500 bg-purple-50': currentRoom.gameMode === 'team',
+                'border-gray-200 hover:border-gray-300': currentRoom.gameMode !== 'team'
+              }"
+              @click="handleSetGameMode('team')"
+            >
+              <div class="text-2xl mb-2">⚔️</div>
+              <div class="font-medium text-gray-800">分组对抗</div>
+              <div class="text-xs text-gray-500 mt-1">分成两队轮流翻牌计分</div>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="currentRoom.status === 'preparing' && currentRoom.gameMode === 'team'" class="mb-6">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-medium text-gray-600 flex items-center gap-2">
+              <span>🏆</span> 队伍设置
+            </h3>
+            <div class="flex gap-2">
+              <button 
+                class="text-xs px-3 py-1 bg-purple-100 text-purple-600 rounded-full hover:bg-purple-200 transition-colors"
+                @click="handleAutoAssign"
+              >
+                🎲 随机分配
+              </button>
+              <button 
+                v-if="currentRoom.teams.length < 6"
+                class="text-xs px-3 py-1 bg-green-100 text-green-600 rounded-full hover:bg-green-200 transition-colors"
+                @click="handleAddTeam"
+              >
+                + 添加队伍
+              </button>
+            </div>
+          </div>
+          
+          <div class="space-y-3">
+            <div 
+              v-for="team in currentRoom.teams" 
+              :key="team.id"
+              class="bg-gray-50 rounded-xl p-3 transition-all"
+              :class="{ 'ring-2 ring-purple-300': dragOverTeam === team.id }"
+              @dragover.prevent="dragOverTeam = team.id"
+              @dragleave="dragOverTeam = ''"
+              @drop="handleDrop($event, team.id)"
+            >
+              <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-xl">{{ team.emoji }}</span>
+                  <span class="font-medium" :style="{ color: team.color }">{{ team.name }}</span>
+                  <span class="text-xs text-gray-400">({{ team.memberIds.length }}人)</span>
+                </div>
+                <button 
+                  v-if="currentRoom.teams.length > 2"
+                  class="text-gray-400 hover:text-red-500 text-sm"
+                  @click="handleRemoveTeam(team.id)"
+                >
+                  ✕
+                </button>
+              </div>
+              <div class="flex flex-wrap gap-2 min-h-[40px]">
+                <div 
+                  v-for="memberId in team.memberIds" 
+                  :key="memberId"
+                  class="flex items-center gap-1 bg-white rounded-full px-2 py-1 text-xs shadow-sm cursor-pointer hover:shadow-md transition-all hover:scale-105"
+                  @click="cycleMemberTeam(memberId)"
+                >
+                  <span>{{ getMemberById(memberId)?.avatar }}</span>
+                  <span class="text-gray-700">{{ getMemberById(memberId)?.name }}</span>
+                </div>
+                <div v-if="team.memberIds.length === 0" class="text-xs text-gray-400 py-1">
+                  暂无成员
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-4">
+            <h4 class="text-xs font-medium text-gray-500 mb-2">待分配成员</h4>
+            <div class="flex flex-wrap gap-2">
+              <div 
+                v-for="member in unassignedMembers" 
+                :key="member.id"
+                class="flex items-center gap-1 bg-yellow-50 border border-dashed border-yellow-300 rounded-full px-3 py-1 text-xs cursor-pointer hover:bg-yellow-100 transition-colors"
+                draggable="true"
+                @dragstart="handleDragStart($event, member.id)"
+                @dragover.prevent
+                @drop="handleDrop($event, 'unassigned')"
+                @click="cycleUnassignedMember(member.id)"
+              >
+                <span>{{ member.avatar }}</span>
+                <span class="text-gray-700">{{ member.name }}</span>
+              </div>
+            </div>
+            <p class="text-xs text-gray-400 mt-2">
+              💡 点击成员可以切换队伍，或使用随机分配
+            </p>
           </div>
         </div>
 

@@ -7,6 +7,7 @@ const props = defineProps<{
   topic: Topic | null
   isFlipping: boolean
   playerName?: string
+  teamColor?: string
 }>()
 
 const isFlipped = ref(false)
@@ -31,7 +32,19 @@ watch(() => props.topic, () => {
       class="flip-card relative w-full h-80 transition-transform duration-600 transform-style-preserve-3d"
       :class="{ 'rotate-y-180': isFlipped }"
     >
-      <div class="flip-card-front absolute inset-0 backface-hidden rounded-3xl shadow-2xl flex flex-col items-center justify-center bg-gradient-to-br from-purple-500 via-pink-500 to-orange-400 p-8">
+      <div 
+        class="flip-card-front absolute inset-0 backface-hidden rounded-3xl shadow-2xl flex flex-col items-center justify-center bg-gradient-to-br from-purple-500 via-pink-500 to-orange-400 p-8 overflow-hidden"
+      >
+        <div 
+          v-if="teamColor"
+          class="absolute top-0 left-0 right-0 h-2"
+          :style="{ backgroundColor: teamColor }"
+        ></div>
+        <div 
+          v-if="teamColor"
+          class="absolute bottom-0 left-0 right-0 h-2"
+          :style="{ backgroundColor: teamColor }"
+        ></div>
         <div class="text-7xl mb-4 animate-bounce">🎁</div>
         <h3 class="text-white text-2xl font-bold mb-2">下一个话题</h3>
         <p class="text-white/80 text-center">

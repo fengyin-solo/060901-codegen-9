@@ -1,5 +1,5 @@
 import { ref, computed } from 'vue'
-import type { Room, Topic } from '@/types'
+import type { Room, Topic, Team } from '@/types'
 import { getRoomById, saveRoom } from '@/utils/storage'
 import { getRandomBackupQuestion } from '@/topics'
 import { getRandomItem } from '@/utils/helpers'
@@ -10,6 +10,7 @@ export function useGame() {
   const isShuffling = ref(false)
   const showTruthOrDare = ref(false)
   const currentPlayer = ref<string>('')
+  const lastFlippingMemberId = ref<string>('')
 
   const getCurrentTopic = (room: Room): Topic | undefined => {
     if (room.shuffledTopics.length === 0) return undefined
@@ -21,6 +22,54 @@ export function useGame() {
     if (room.members.length === 0) return ''
     const memberIndex = room.currentTurn % room.members.length
     return room.members[memberIndex].name
+  }
+
+  const getCurrentTeam = (room: Room): Team | undefined => {
+    if (room.gameMode !== 'team' || room.teams.length === 0) return undefined
+    return room.teams[room.currentTeamIndex % room.teams.length]
+  }
+
+  const getCurrentTeamPlayer = (room: Room): string => {
+    const team = getCurrentTeam(room)
+    if (!team || team.memberIds.length === 0) return ''
+    
+    const turnWithinTeam = Math.floor(room.currentTurn / room.teams.length)
+    const memberIndex = turnWithinTeam % team.memberIds.length
+    const memberId = team.memberIds[memberIndex]
+    const member = room.members.find(m => m.id === memberId)
+    return member?.name || ''
+  }
+
+  const getCurrentTeamPlayerId = (room: Room): string => {
+    const team = getCurrentTeam(room)
+    if (!team || team.memberIds.length === 0) return ''
+    
+    const turnWithinTeam = Math.floor(room.currentTurn / room.teams.length)
+    const memberIndex = turnWithinTeam % team.memberIds.length
+    return team.memberIds[memberIndex]
+  }
+
+  const getCurrentPlayerId = (room: Room): string => {
+    if (room.gameMode === 'team') {
+      return getCurrentTeamPlayerId(room)
+    }
+    if (room.members.length === 0) return ''
+    const memberIndex = room.currentTurn % room.members.length
+    return room.members[memberIndex].id
+  }
+
+  const getCurrentPlayerName = (room: Room): string => {
+    if (room.gameMode === 'team') {
+      return getCurrentTeamPlayer(room)
+    }
+    return getCurrentPlayer(room)
+  }
+
+  const advanceTurn = (room: Room) => {
+    room.currentTurn++
+    if (room.gameMode === 'team') {
+      room.currentTeamIndex = (room.currentTeamIndex + 1) % room.teams.length
+    }
   }
 
   const flipNextCard = (roomId: string): Topic | null => {
@@ -40,10 +89,17 @@ export function useGame() {
       currentTopic.value = topic
     }
 
-    room.currentTurn++
+    const playerId = getCurrentPlayerId(room)
+    lastFlippingMemberId.value = playerId
+    
+    if (playerId && room.playerScores[playerId]) {
+      room.playerScores[playerId].flips++
+    }
+
+    advanceTurn(room)
     saveRoom(room)
     
-    currentPlayer.value = getCurrentPlayer(room)
+    currentPlayer.value = getCurrentPlayerName(room)
     showTruthOrDare.value = true
 
     setTimeout(() => {
@@ -51,6 +107,31 @@ export function useGame() {
     }, 600)
 
     return topic || null
+  }
+
+  const addScore = (roomId: string, points: number, playerId?: string): boolean => {
+    const room = getRoomById(roomId)
+    if (!room || room.status !== 'playing') return false
+
+    const targetPlayerId = playerId || lastFlippingMemberId.value
+    if (!targetPlayerId) return false
+
+    if (room.playerScores[targetPlayerId]) {
+      room.playerScores[targetPlayerId].score += points
+      if (points > 0) {
+        room.playerScores[targetPlayerId].correctAnswers++
+      }
+    }
+
+    if (room.gameMode === 'team') {
+      const team = room.teams.find(t => t.memberIds.includes(targetPlayerId))
+      if (team && room.teamScores[team.id] !== undefined) {
+        room.teamScores[team.id] += points
+      }
+    }
+
+    saveRoom(room)
+    return true
   }
 
   const emergencyPick = (roomId: string): Topic | null => {
@@ -63,6 +144,14 @@ export function useGame() {
       const randomTopic = getRandomItem(unflippedTopics)
       randomTopic.isFlipped = true
       currentTopic.value = randomTopic
+      
+      const playerId = getCurrentPlayerId(room)
+      lastFlippingMemberId.value = playerId
+      if (playerId && room.playerScores[playerId]) {
+        room.playerScores[playerId].flips++
+      }
+      
+      advanceTurn(room)
       saveRoom(room)
       return randomTopic
     } else {
@@ -93,6 +182,7 @@ export function useGame() {
     const shuffledIds = [...room.topics].sort(() => Math.random() - 0.5).map(t => t.id)
     room.shuffledTopics = shuffledIds
     room.currentTurn = 0
+    room.currentTeamIndex = 0
     
     saveRoom(room)
 
@@ -116,6 +206,20 @@ export function useGame() {
     }
   })
 
+  const getSortedPlayerScores = (room: Room) => {
+    return Object.values(room.playerScores)
+      .sort((a, b) => b.score - a.score)
+  }
+
+  const getSortedTeamScores = (room: Room) => {
+    return room.teams
+      .map(team => ({
+        ...team,
+        score: room.teamScores[team.id] || 0
+      }))
+      .sort((a, b) => b.score - a.score)
+  }
+
   const closeTruthOrDare = () => {
     showTruthOrDare.value = false
   }
@@ -126,12 +230,20 @@ export function useGame() {
     isShuffling,
     showTruthOrDare,
     currentPlayer,
+    lastFlippingMemberId,
     progress,
     flipNextCard,
     emergencyPick,
     shuffleCards,
     getCurrentTopic,
     getCurrentPlayer,
+    getCurrentTeam,
+    getCurrentTeamPlayer,
+    getCurrentPlayerName,
+    getCurrentPlayerId,
+    addScore,
+    getSortedPlayerScores,
+    getSortedTeamScores,
     closeTruthOrDare
   }
 }
