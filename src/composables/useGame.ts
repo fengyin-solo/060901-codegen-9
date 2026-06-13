@@ -11,11 +11,20 @@ export function useGame() {
   const showTruthOrDare = ref(false)
   const currentPlayer = ref<string>('')
   const lastFlippingMemberId = ref<string>('')
+  const activeRoomId = ref<string>('')
 
-  const getCurrentTopic = (room: Room): Topic | undefined => {
+  const getNextUnflippedTopic = (room: Room): Topic | undefined => {
     if (room.shuffledTopics.length === 0) return undefined
-    const topicId = room.shuffledTopics[room.currentTurn % room.shuffledTopics.length]
-    return room.topics.find(t => t.id === topicId)
+    const startIndex = room.currentTurn % room.shuffledTopics.length
+    for (let i = 0; i < room.shuffledTopics.length; i++) {
+      const idx = (startIndex + i) % room.shuffledTopics.length
+      const topicId = room.shuffledTopics[idx]
+      const topic = room.topics.find(t => t.id === topicId)
+      if (topic && !topic.isFlipped) {
+        return topic
+      }
+    }
+    return undefined
   }
 
   const getCurrentPlayer = (room: Room): string => {
@@ -33,8 +42,8 @@ export function useGame() {
     const team = getCurrentTeam(room)
     if (!team || team.memberIds.length === 0) return ''
     
-    const turnWithinTeam = Math.floor(room.currentTurn / room.teams.length)
-    const memberIndex = turnWithinTeam % team.memberIds.length
+    const teamTurnCount = Math.floor(room.currentTurn / room.teams.length)
+    const memberIndex = teamTurnCount % team.memberIds.length
     const memberId = team.memberIds[memberIndex]
     const member = room.members.find(m => m.id === memberId)
     return member?.name || ''
@@ -44,8 +53,8 @@ export function useGame() {
     const team = getCurrentTeam(room)
     if (!team || team.memberIds.length === 0) return ''
     
-    const turnWithinTeam = Math.floor(room.currentTurn / room.teams.length)
-    const memberIndex = turnWithinTeam % team.memberIds.length
+    const teamTurnCount = Math.floor(room.currentTurn / room.teams.length)
+    const memberIndex = teamTurnCount % team.memberIds.length
     return team.memberIds[memberIndex]
   }
 
@@ -76,18 +85,16 @@ export function useGame() {
     const room = getRoomById(roomId)
     if (!room || room.status !== 'playing') return null
 
-    const unflippedTopics = room.topics.filter(t => !t.isFlipped)
-    if (unflippedTopics.length === 0) {
+    const topic = getNextUnflippedTopic(room)
+    if (!topic) {
       return null
     }
 
     isFlipping.value = true
-    
-    const topic = getCurrentTopic(room)
-    if (topic) {
-      topic.isFlipped = true
-      currentTopic.value = topic
-    }
+
+    topic.isFlipped = true
+    currentTopic.value = topic
+    activeRoomId.value = roomId
 
     const playerId = getCurrentPlayerId(room)
     lastFlippingMemberId.value = playerId
@@ -106,7 +113,7 @@ export function useGame() {
       isFlipping.value = false
     }, 600)
 
-    return topic || null
+    return topic
   }
 
   const addScore = (roomId: string, points: number, playerId?: string): boolean => {
@@ -144,6 +151,7 @@ export function useGame() {
       const randomTopic = getRandomItem(unflippedTopics)
       randomTopic.isFlipped = true
       currentTopic.value = randomTopic
+      activeRoomId.value = roomId
       
       const playerId = getCurrentPlayerId(room)
       lastFlippingMemberId.value = playerId
@@ -168,6 +176,7 @@ export function useGame() {
         color: '#FFD93D'
       }
       currentTopic.value = emergencyTopic
+      activeRoomId.value = roomId
       return emergencyTopic
     }
   }
@@ -183,6 +192,8 @@ export function useGame() {
     room.shuffledTopics = shuffledIds
     room.currentTurn = 0
     room.currentTeamIndex = 0
+    currentTopic.value = null
+    activeRoomId.value = roomId
     
     saveRoom(room)
 
@@ -194,8 +205,9 @@ export function useGame() {
   }
 
   const progress = computed(() => {
-    if (!currentTopic.value) return { flipped: 0, total: 0, percentage: 0 }
-    const room = getRoomById(currentTopic.value.roomId)
+    const roomId = activeRoomId.value
+    if (!roomId) return { flipped: 0, total: 0, percentage: 0 }
+    const room = getRoomById(roomId)
     if (!room) return { flipped: 0, total: 0, percentage: 0 }
     const flipped = room.topics.filter(t => t.isFlipped).length
     const total = room.topics.length
@@ -205,6 +217,12 @@ export function useGame() {
       percentage: total > 0 ? Math.round((flipped / total) * 100) : 0
     }
   })
+
+  const getUnflippedCount = (roomId: string): number => {
+    const room = getRoomById(roomId)
+    if (!room) return 0
+    return room.topics.filter(t => !t.isFlipped).length
+  }
 
   const getSortedPlayerScores = (room: Room) => {
     return Object.values(room.playerScores)
@@ -231,17 +249,19 @@ export function useGame() {
     showTruthOrDare,
     currentPlayer,
     lastFlippingMemberId,
+    activeRoomId,
     progress,
     flipNextCard,
     emergencyPick,
     shuffleCards,
-    getCurrentTopic,
+    getNextUnflippedTopic,
     getCurrentPlayer,
     getCurrentTeam,
     getCurrentTeamPlayer,
     getCurrentPlayerName,
     getCurrentPlayerId,
     addScore,
+    getUnflippedCount,
     getSortedPlayerScores,
     getSortedTeamScores,
     closeTruthOrDare

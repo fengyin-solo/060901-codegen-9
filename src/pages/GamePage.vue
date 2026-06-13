@@ -6,7 +6,6 @@ import { useGame } from '@/composables/useGame'
 import { useExpire } from '@/composables/useExpire'
 import FlipCard from '@/components/FlipCard.vue'
 import MemberAvatar from '@/components/MemberAvatar.vue'
-import type { Topic } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,9 +23,11 @@ const {
   getCurrentPlayerName,
   getCurrentTeam,
   addScore,
+  getUnflippedCount,
   getSortedPlayerScores,
   getSortedTeamScores,
-  closeTruthOrDare
+  closeTruthOrDare,
+  activeRoomId
 } = useGame()
 const { isRoomExpired } = useExpire()
 
@@ -44,8 +45,7 @@ const currentPlayerName = computed(() => {
 })
 
 const hasUnflippedTopics = computed(() => {
-  if (!currentRoom.value) return false
-  return currentRoom.value.topics.some((t: Topic) => !t.isFlipped)
+  return getUnflippedCount(roomId.value) > 0
 })
 
 const isTeamMode = computed(() => currentRoom.value?.gameMode === 'team')
@@ -82,6 +82,8 @@ onMounted(() => {
     router.push('/')
     return
   }
+
+  activeRoomId.value = roomId.value
 })
 
 const handleFlipCard = () => {
@@ -91,6 +93,7 @@ const handleFlipCard = () => {
   if (!topic) {
     alert('所有话题都聊完了！点急救试试吧～')
   }
+  loadRoom(roomId.value)
 }
 
 const handleEmergency = () => {
@@ -101,6 +104,7 @@ const handleEmergency = () => {
     currentTopic.value = topic
     showTruthOrDare.value = true
   }
+  loadRoom(roomId.value)
 }
 
 const handleShuffle = () => {
@@ -108,6 +112,7 @@ const handleShuffle = () => {
   
   if (confirm('重新洗牌会重置所有话题，确定吗？')) {
     shuffleCards(roomId.value)
+    loadRoom(roomId.value)
   }
 }
 
